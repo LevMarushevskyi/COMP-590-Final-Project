@@ -24,6 +24,7 @@ Button Pop.wav: This is from Unity's XR Interaction Toolkit package (v3.6.1), "S
 Wood Floor Texture: https://ambientcg.com/view?id=WoodFloor051
 Tile Ceiling texture: https://ambientcg.com/view?id=OfficeCeiling001
 Brick Wall: https://ambientcg.com/view?id=Bricks105
+Setter and opponent character (Michelle) and animations (Idle, Slow Run, Goalkeeper jump used for the set): Mixamo by Adobe, https://www.mixamo.com
 
 ## Sounds: 
 Start sound: https://freesound.org/people/nixeno/sounds/440582/
