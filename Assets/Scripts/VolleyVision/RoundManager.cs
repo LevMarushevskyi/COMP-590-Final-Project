@@ -3,21 +3,15 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 
-/// <summary>
-/// Runs a round of attack attempts: serve -> pass -> set -> attack -> landing -> result -> reset.
-/// A round is attemptsPerRound attempts; the player wins at killsToWin kills.
-/// Starts by itself after startDelay and restarts restartDelay after each round.
-/// </summary>
 [DisallowMultipleComponent]
 public class RoundManager : MonoBehaviour
 {
     public enum State { Idle, Serving, AwaitPass, AwaitSet, AwaitAttack, AwaitLanding, Result, RoundOver }
 
-    enum Outcome { Kill, Out, Net, Miss, ReServe }
+    enum Outcome { Kill, Out, Net, Miss, Dug, Block, ReServe }
 
     public static RoundManager Instance { get; private set; }
 
-    /// <summary>True while the player should pass. Also true with no RoundManager, so passing can be tested alone.</summary>
     public static bool IsAwaitingPass => Instance == null || Instance.Current == State.AwaitPass;
 
     [Header("Rules")]
@@ -61,17 +55,21 @@ public class RoundManager : MonoBehaviour
     [SerializeField] float resultFontSize = 6f;
     [Tooltip("Seconds the KILL / OUT / NET / MISS label stays up.")]
     [SerializeField] float resultTextSeconds = 1.2f;
+    [Tooltip("Keep the rally result up until the next serve crosses the net (Result Text Seconds is then ignored).")]
+    [SerializeField] bool holdResultUntilServeCrosses = true;
+    [Tooltip("Longest (s) a held result stays up, in case the next serve never comes.")]
+    [SerializeField] float maxResultSeconds = 15f;
 
     public State Current { get; private set; } = State.Idle;
     public int Kills { get; private set; }
     public int Attempts { get; private set; }
     public int RoundNumber { get; private set; }
-    /// <summary>The ball in play this rally, if known.</summary>
     public Volleyball CurrentBall { get; private set; }
 
     float stateSince;
     bool netAfterHit;
     float hideResultAt = -1f;
+    bool hideWhenServeCrosses;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics() => Instance = null;
@@ -93,6 +91,8 @@ public class RoundManager : MonoBehaviour
         RallyEvents.BallHit += OnBallHit;
         RallyEvents.BallLanded += OnBallLanded;
         RallyEvents.BallHitNet += OnBallHitNet;
+        RallyEvents.BallDug += OnBallDug;
+        RallyEvents.BallBlocked += OnBallBlocked;
     }
 
     void OnDisable()
@@ -102,6 +102,8 @@ public class RoundManager : MonoBehaviour
         RallyEvents.BallHit -= OnBallHit;
         RallyEvents.BallLanded -= OnBallLanded;
         RallyEvents.BallHitNet -= OnBallHitNet;
+        RallyEvents.BallDug -= OnBallDug;
+        RallyEvents.BallBlocked -= OnBallBlocked;
         StopAllCoroutines();
     }
 
@@ -141,7 +143,6 @@ public class RoundManager : MonoBehaviour
     {
         var go = new GameObject("Result Text (runtime)");
         go.transform.position = resultTextPosition;
-        // TextMeshPro reads correctly from its -Z side. Face whichever end the player is on.
         bool oursNorth = CourtBounds.Instance != null && CourtBounds.Instance.OurEnd == CourtBounds.End.North;
         go.transform.rotation = oursNorth ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
 
@@ -158,6 +159,13 @@ public class RoundManager : MonoBehaviour
 
     void Update()
     {
+        if (hideWhenServeCrosses && Current == State.AwaitPass && CurrentBall != null && CourtBounds.Instance != null
+            && CourtBounds.Instance.SideOf(CurrentBall.transform.position) == CourtSide.Ours)
+        {
+            hideWhenServeCrosses = false;
+            hideResultAt = Time.time; // hide below, this frame
+        }
+
         if (hideResultAt > 0f && Time.time >= hideResultAt)
         {
             hideResultAt = -1f;
@@ -183,16 +191,24 @@ public class RoundManager : MonoBehaviour
     IEnumerator StartRoundAfter(float delay)
     {
         yield return new WaitForSeconds(delay);
+
+        var menu = DifficultyMenu.Instance;
+        if (menu != null)
+        {
+            SetState(State.Idle);
+            SetScore("CHOOSE MODE");
+            yield return menu.Ask();
+        }
+
         RoundNumber++;
         Kills = 0;
         Attempts = 0;
-        Debug.Log($"[RoundManager] Round {RoundNumber} start");
-        SetRoundText($"ROUND {RoundNumber}");
+        Debug.Log($"[RoundManager] Round {RoundNumber} start ({GameDifficulty.Current})");
+        SetRoundText($"ROUND {RoundNumber}  {GameDifficulty.Current.ToString().ToUpper()}");
         UpdateScore();
         yield return ResetAndServe();
     }
 
-    /// <summary>Task 11: clear the ball, reset the player, wait, serve.</summary>
     IEnumerator ResetAndServe()
     {
         SetState(State.Serving);
@@ -281,12 +297,21 @@ public class RoundManager : MonoBehaviour
 
     void OnBallHit(Volleyball ball, Vector3 velocity)
     {
-        // Contacts before the set (e.g. palms brushing the serve) don't count; only the first hit after the set does.
         if (Current != State.AwaitAttack) return;
         CurrentBall = ball;
         netAfterHit = false;
         Debug.Log($"[RoundManager] Attack hit at {velocity.magnitude:F1} m/s");
         SetState(State.AwaitLanding);
+    }
+
+    void OnBallDug(Volleyball ball)
+    {
+        if (Current == State.AwaitLanding) EndRally(Outcome.Dug, "a defender got to it");
+    }
+
+    void OnBallBlocked(Volleyball ball)
+    {
+        if (Current == State.AwaitLanding) EndRally(Outcome.Block, "the block touched it");
     }
 
     void OnBallHitNet(Volleyball ball)
@@ -338,7 +363,6 @@ public class RoundManager : MonoBehaviour
         return best;
     }
 
-    /// <summary>Deactivates every served/passed/set ball. Grabbed or rack balls are left alone.</summary>
     static void ClearBallsInPlay()
     {
         var toClear = new List<Volleyball>();
@@ -372,10 +396,15 @@ public class RoundManager : MonoBehaviour
     }
 
     void ShowResult(string text) => ShowResult(text, Color.white, 0f);
-    void ShowResult(string text, Color color) => ShowResult(text, color, resultTextSeconds);
+    void ShowResult(string text, Color color)
+    {
+        ShowResult(text, color, holdResultUntilServeCrosses ? maxResultSeconds : resultTextSeconds);
+        hideWhenServeCrosses = holdResultUntilServeCrosses;
+    }
 
     void ShowResult(string text, Color color, float seconds)
     {
+        hideWhenServeCrosses = false;
         if (resultText == null) return;
         resultText.text = text;
         resultText.color = color;
@@ -388,6 +417,8 @@ public class RoundManager : MonoBehaviour
         Outcome.Out => "OUT",
         Outcome.Net => "NET",
         Outcome.Miss => "MISS",
+        Outcome.Dug => "DUG",
+        Outcome.Block => "BLOCKED",
         _ => "RE-SERVE",
     };
 
@@ -395,6 +426,8 @@ public class RoundManager : MonoBehaviour
     {
         Outcome.Kill => new Color(0.3f, 1f, 0.4f),
         Outcome.ReServe => new Color(0.7f, 0.8f, 1f),
+        Outcome.Dug => new Color(1f, 0.75f, 0.25f),
+        Outcome.Block => new Color(0.85f, 0.45f, 1f),
         _ => new Color(1f, 0.35f, 0.3f),
     };
 }

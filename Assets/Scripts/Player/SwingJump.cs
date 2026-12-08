@@ -17,7 +17,17 @@ public class SwingJump : MonoBehaviour
     [SerializeField] Transform leftHand;
     [SerializeField] Transform rightHand;
 
-    [Header("Detection")]
+    public enum JumpTrigger { HandsUp, Swing, Either }
+
+    [Header("Trigger")]
+    [Tooltip("HandsUp: raise both hands above your head to jump. Swing: the two-arm back-and-up swing. Either: both work.")]
+    [SerializeField] JumpTrigger jumpTrigger = JumpTrigger.HandsUp;
+    [Tooltip("HandsUp: both hands must be this far (m) above the head.")]
+    [SerializeField] float handsAboveHead = 0.05f;
+    [Tooltip("HandsUp: hands must stay up this long (s) before the jump, so a quick flail doesn't count.")]
+    [SerializeField] float handsUpHold = 0.08f;
+
+    [Header("Swing detection")]
     [Tooltip("Upward hand speed (m/s, relative to the XR Origin) that counts as the swing.")]
     [SerializeField] float minUpSpeed = 2f;
     [Tooltip("Both hands must swing within this many seconds of each other.")]
@@ -34,6 +44,8 @@ public class SwingJump : MonoBehaviour
     [Header("Jump")]
     [SerializeField] float jumpHeight = 0.7f;
     [SerializeField] float hangTime = 0.7f;
+    [Tooltip("Seconds to hover at the top of the jump before coming down, to line up the hit.")]
+    [SerializeField] float apexHover = 0.35f;
     [SerializeField] float cooldown = 0.4f;
 
     [Header("Rules")]
@@ -47,6 +59,9 @@ public class SwingJump : MonoBehaviour
     public UnityEvent onLand = new UnityEvent();
 
     public bool IsJumping { get; private set; }
+    public bool AutoTrigger { get; set; } = true;
+    public float RiseTime => Mathf.Max(0.05f, hangTime * 0.5f);
+    public float ApexHover => apexHover;
     public bool AttackPhase { get; private set; }
     public Vector3 OriginVelocity { get; private set; }
     public Vector3 LeftHandVelocity => left != null ? ToWorldDir(left.velocity) : Vector3.zero;
@@ -69,6 +84,9 @@ public class SwingJump : MonoBehaviour
     CharacterController body;
     HandState left, right;
     float jumpStart, baseY, nextJumpAllowed;
+    float handsUpSince = -1f;
+    float currentJumpHeight;
+    bool needHandsDown;
     bool[] pausedWasEnabled;
 
     void Awake()
@@ -118,8 +136,31 @@ public class SwingJump : MonoBehaviour
         if (Keyboard.current != null && Keyboard.current.jKey.wasPressedThisFrame) { TryJump(); return; }
 
         if (head == null || !left.valid || !right.valid) return;
-        if (requireAttackPhase && !AttackPhase) return;
-        if (now < nextJumpAllowed) return;
+        if (!AutoTrigger) return;
+
+        bool handsUp = left.world.y > head.position.y + handsAboveHead && right.world.y > head.position.y + handsAboveHead;
+        if (!handsUp) { handsUpSince = -1f; needHandsDown = false; }
+
+        bool allowed = (!requireAttackPhase || AttackPhase) && now >= nextJumpAllowed;
+        if (!allowed)
+        {
+            if (handsUp) needHandsDown = true;
+            return;
+        }
+
+        if (jumpTrigger != JumpTrigger.Swing && handsUp && !needHandsDown)
+        {
+            if (handsUpSince < 0f) handsUpSince = now;
+            if (now - handsUpSince >= handsUpHold)
+            {
+                needHandsDown = true;
+                Debug.Log("[SwingJump] Jump (hands up)");
+                TryJump();
+                return;
+            }
+        }
+
+        if (jumpTrigger == JumpTrigger.HandsUp) return;
 
         Detect(left, now);
         Detect(right, now);
@@ -191,7 +232,19 @@ public class SwingJump : MonoBehaviour
     {
         if (IsJumping || Time.time < nextJumpAllowed) return;
         if (requireAttackPhase && !AttackPhase) return;
+        StartJump(jumpHeight);
+    }
 
+    public void ForceJump(float height)
+    {
+        if (IsJumping) return;
+        needHandsDown = true;
+        StartJump(Mathf.Max(0.05f, height));
+    }
+
+    void StartJump(float height)
+    {
+        currentJumpHeight = height;
         IsJumping = true;
         jumpStart = Time.time;
         baseY = Root.position.y;
@@ -211,14 +264,31 @@ public class SwingJump : MonoBehaviour
 
     void UpdateJump(float now)
     {
-        float t = Mathf.Clamp01((now - jumpStart) / hangTime);
-        float y = baseY + 4f * jumpHeight * t * (1f - t);        
-        float vy = 4f * jumpHeight * (1f - 2f * t) / hangTime;      
+        float half = Mathf.Max(0.05f, hangTime * 0.5f);
+        float e = now - jumpStart;
+        float y, vy;
+        if (e < half)
+        {
+            float u = e / half;
+            y = baseY + currentJumpHeight * (1f - (1f - u) * (1f - u));
+            vy = 2f * currentJumpHeight * (1f - u) / half;
+        }
+        else if (e < half + apexHover)
+        {
+            y = baseY + currentJumpHeight;
+            vy = 0f;
+        }
+        else
+        {
+            float u = Mathf.Clamp01((e - half - apexHover) / half);
+            y = baseY + currentJumpHeight * (1f - u * u);
+            vy = -2f * currentJumpHeight * u / half;
+        }
         var p = Root.position;
         p.y = y;
         Root.position = p;
         OriginVelocity = new Vector3(0f, vy, 0f);
-        if (t >= 1f) Land();
+        if (e >= hangTime + apexHover) Land();
     }
 
     public void CancelJump()

@@ -10,6 +10,8 @@ public static class RallyEvents
     public static event Action<Volleyball, Vector3> BallHit;               // ball, velocity after the hit
     public static event Action<Vector3, CourtSide, bool> BallLanded;      // point, side, inBounds
     public static event Action<Volleyball> BallHitNet;
+    public static event Action<Volleyball> BallDug;                       // a defender touched the attack
+    public static event Action<Volleyball> BallBlocked;                   // the block touched the attack
     public static event Action RallyReset;
     public static event Action<bool, int, int> RoundOver;                 // won, kills, attempts
 
@@ -18,10 +20,11 @@ public static class RallyEvents
     public static void RaiseBallHit(Volleyball b, Vector3 v) => BallHit?.Invoke(b, v);
     public static void RaiseBallLanded(Vector3 p, CourtSide s, bool inBounds) => BallLanded?.Invoke(p, s, inBounds);
     public static void RaiseBallHitNet(Volleyball b) => BallHitNet?.Invoke(b);
+    public static void RaiseBallDug(Volleyball b) => BallDug?.Invoke(b);
+    public static void RaiseBallBlocked(Volleyball b) => BallBlocked?.Invoke(b);
     public static void RaiseRallyReset() => RallyReset?.Invoke();
     public static void RaiseRoundOver(bool won, int kills, int attempts) => RoundOver?.Invoke(won, kills, attempts);
 
-    // Domain reload is off in the Editor, so subscribers from the last Play session would otherwise stay attached.
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ClearSubscribers()
     {
@@ -30,6 +33,8 @@ public static class RallyEvents
         BallHit = null;
         BallLanded = null;
         BallHitNet = null;
+        BallDug = null;
+        BallBlocked = null;
         RallyReset = null;
         RoundOver = null;
     }

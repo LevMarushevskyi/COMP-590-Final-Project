@@ -83,7 +83,6 @@ public class HandColliders : MonoBehaviour
                 continue;
             }
 
-            // Transport the previous sample with the rig so locomotion cannot generate a swing.
             Vector3 start = transform.TransformPoint(hand.previousLocal);
             if (hand.hasSample && Time.fixedTime >= nextHitTime)
                 TryStrike(start, pose);
@@ -94,12 +93,13 @@ public class HandColliders : MonoBehaviour
 
     void TryStrike(Vector3 start, Pose palm)
     {
+        if (RoundManager.Instance != null && RoundManager.Instance.Current == RoundManager.State.AwaitPass) return;
+
         Vector3 delta = palm.position - start;
         Vector3 normal = palm.rotation * Vector3.down;
         float speed = Vector3.Dot(delta, normal) / Time.fixedDeltaTime;
         if (speed < minimumSwingSpeed) return;
 
-        // A cast alone can miss a ball already touching the palm at the start of the tick.
         Volleyball ball = null;
         float nearest = float.PositiveInfinity;
         int count = Physics.OverlapSphereNonAlloc(start, handRadius, overlaps, hitLayers, QueryTriggerInteraction.Ignore);
@@ -149,7 +149,6 @@ public class HandColliders : MonoBehaviour
         Vector3 target = new Vector3(targetX, floor + 0.1f, targetZ);
         float flight = Mathf.Max(0.35f, Vector3.ProjectOnPlane(target - start, Vector3.up).magnitude / Mathf.Max(0.1f, raw.magnitude));
 
-        // Under gravity, height at fraction f is chord height + g*T²*f*(1-f)/2.
         float f = Mathf.Abs(court.NetZ - start.z) / travel;
         float lift = floor + 2.85f - Mathf.Lerp(start.y, target.y, f);
         if (lift > 0f && f > 0.001f && f < 1f && Physics.gravity.y < 0f)
