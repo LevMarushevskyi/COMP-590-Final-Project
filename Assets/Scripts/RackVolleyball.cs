@@ -34,6 +34,22 @@ public class RackVolleyball : XRGrabInteractable
         base.OnSelectEntering(args);
     }
 
+    protected override void SetupRigidbodyGrab(Rigidbody body)
+    {
+        // XR may make the held ball kinematic, which requires a compatible CCD mode.
+        body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+        base.SetupRigidbodyGrab(body);
+        if (!body.isKinematic)
+            body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+    }
+
+    protected override void SetupRigidbodyDrop(Rigidbody body)
+    {
+        base.SetupRigidbodyDrop(body);
+        if (!body.isKinematic)
+            body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+    }
+
     protected override void OnSelectExited(SelectExitEventArgs args)
     {
         base.OnSelectExited(args);
@@ -87,6 +103,7 @@ public class RackVolleyball : XRGrabInteractable
             ball.linearVelocity = Vector3.zero;
             ball.angularVelocity = Vector3.zero;
         }
+        ball.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
         ball.isKinematic = true;
         ball.position = rackSpot.position;
         ball.rotation = rackSpot.rotation;

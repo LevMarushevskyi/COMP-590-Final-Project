@@ -12855,8 +12855,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b407c632dc9de4b9ebb00b434501d3a4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HandColliders
-  handRadius: 0.06
-  afterReleaseDelay: 0.4
+  handRadius: 0.1
+  afterReleaseDelay: 0.2
   hitLayers:
     serializedVersion: 2
     m_Bits: 0
