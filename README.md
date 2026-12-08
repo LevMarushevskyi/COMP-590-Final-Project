@@ -33,6 +33,9 @@ Mistake sound: https://freesound.org/people/Breviceps/sounds/493163/
 Clock sound: https://freesound.org/people/Toby_Crane/sounds/181035/
 Escape sound: https://freesound.org/people/SilverIllusionist/sounds/843046/
 Time runs out sound: https://freesound.org/people/EVRetro/sounds/533034/
+Hit Sound: https://freesound.org/people/designerschoice/sounds/845535/ 
+Net Sound: https://freesound.org/people/designerschoice/sounds/847042/
+Contact, crowd, other sounds here: https://freesound.org/people/designerschoice/packs/43680/
 
 ## Additional details: 
 You need Git Large File System to be able to pull this repo and get it working in Unity. If you are asked to select the version of Unity used for this project, go to the archive tab and select version 6000.6.0f1
