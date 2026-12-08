@@ -3,13 +3,17 @@ using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.InputSystem;
+using UnityEngine.XR.Hands;
 
 [DisallowMultipleComponent]
 public class SwingJump : MonoBehaviour
 {
     public static SwingJump Instance { get; private set; }
 
-    [Header("Hands (empty = children named Left/Right Controller)")]
+    [Header("Hands")]
+    [Tooltip("Empty = found on the XR Origin. Used whenever a palm is tracked.")]
+    [SerializeField] HandTracker handTracker;
+    [Tooltip("Fallback when hands aren't tracked. Empty = children named Left/Right Controller.")]
     [SerializeField] Transform leftHand;
     [SerializeField] Transform rightHand;
 
@@ -51,6 +55,9 @@ public class SwingJump : MonoBehaviour
     class HandState
     {
         public Transform t;
+        public Handedness side;
+        public bool valid;
+        public Vector3 world;
         public readonly Queue<(float time, Vector3 pos)> samples = new Queue<(float, Vector3)>();
         public Vector3 velocity;          // origin space
         public float lastBackSwing = -99f;
@@ -91,10 +98,13 @@ public class SwingJump : MonoBehaviour
             pauseDuringJump = found.ToArray();
         }
 
-        left = new HandState { t = leftHand };
-        right = new HandState { t = rightHand };
-        if (leftHand == null || rightHand == null || head == null)
-            Debug.LogWarning("[SwingJump] Missing a hand or the head camera; only the J key will work.", this);
+        if (handTracker == null) handTracker = root.GetComponentInChildren<HandTracker>(true);
+        if (handTracker == null) handTracker = FindAnyObjectByType<HandTracker>();
+
+        left = new HandState { t = leftHand, side = Handedness.Left };
+        right = new HandState { t = rightHand, side = Handedness.Right };
+        if (head == null || (handTracker == null && (leftHand == null || rightHand == null)))
+            Debug.LogWarning("[SwingJump] Missing hands or the head camera; only the J key will work.", this);
     }
 
     void Update()
@@ -107,7 +117,7 @@ public class SwingJump : MonoBehaviour
 
         if (Keyboard.current != null && Keyboard.current.jKey.wasPressedThisFrame) { TryJump(); return; }
 
-        if (head == null || left.t == null || right.t == null) return;
+        if (head == null || !left.valid || !right.valid) return;
         if (requireAttackPhase && !AttackPhase) return;
         if (now < nextJumpAllowed) return;
 
@@ -119,10 +129,34 @@ public class SwingJump : MonoBehaviour
         if (bothSwungUp) TryJump();
     }
 
+    bool TryGetHandPosition(HandState h, out Vector3 world)
+    {
+        if (handTracker != null && handTracker.TryGetPalmPose(h.side, out Pose pose))
+        {
+            world = pose.position;
+            return true;
+        }
+        if (h.t != null && h.t.gameObject.activeInHierarchy)
+        {
+            world = h.t.position;
+            return true;
+        }
+        world = Vector3.zero;
+        return false;
+    }
+
     void Track(HandState h, float now)
     {
-        if (h.t == null) return;
-        Vector3 p = ToOrigin(h.t.position);
+        if (!TryGetHandPosition(h, out Vector3 world))
+        {
+            h.valid = false;
+            h.samples.Clear();
+            h.velocity = Vector3.zero;
+            return;
+        }
+        h.valid = true;
+        h.world = world;
+        Vector3 p = ToOrigin(world);
         h.samples.Enqueue((now, p));
         while (h.samples.Count > smoothingFrames) h.samples.Dequeue();
         if (h.samples.Count >= 2)
@@ -141,7 +175,7 @@ public class SwingJump : MonoBehaviour
         if (fwd.sqrMagnitude < 1e-4f) return;
         fwd.Normalize();
 
-        Vector3 hand = ToOrigin(h.t.position);
+        Vector3 hand = ToOrigin(h.world);
         float hipY = headLocal.y - hipDropFromHead;
         Vector3 offset = hand - headLocal;
         offset.y = 0f;
@@ -178,8 +212,8 @@ public class SwingJump : MonoBehaviour
     void UpdateJump(float now)
     {
         float t = Mathf.Clamp01((now - jumpStart) / hangTime);
-        float y = baseY + 4f * jumpHeight * t * (1f - t);          // parabola, peak at t = 0.5
-        float vy = 4f * jumpHeight * (1f - 2f * t) / hangTime;      // derivative
+        float y = baseY + 4f * jumpHeight * t * (1f - t);        
+        float vy = 4f * jumpHeight * (1f - 2f * t) / hangTime;      
         var p = Root.position;
         p.y = y;
         Root.position = p;
@@ -187,7 +221,6 @@ public class SwingJump : MonoBehaviour
         if (t >= 1f) Land();
     }
 
-    /// <summary>Stop any jump and put the player back on the floor (used by resets).</summary>
     public void CancelJump()
     {
         if (!IsJumping) return;
@@ -211,7 +244,6 @@ public class SwingJump : MonoBehaviour
 
     public void SetAttackPhase(bool active) => AttackPhase = active;
 
-    // ---------------------------------------------------------------- helpers
     Transform Root => origin != null ? origin.transform : transform;
     Vector3 ToOrigin(Vector3 world) => Root.InverseTransformPoint(world);
     Vector3 ToOriginDir(Vector3 world) => Root.InverseTransformDirection(world);
