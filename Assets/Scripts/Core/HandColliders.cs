@@ -1,14 +1,12 @@
 using System.Linq;
-using Unity.XR.CoreUtils;
+using UnityEngine.XR.Hands;
+using UnityEngine.XR.Interaction.Toolkit.Inputs;
 using UnityEngine;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
+[RequireComponent(typeof(HandTracker))]
 public class HandColliders : MonoBehaviour
 {
-    [Tooltip("Left empty, uses the child named \"Left Controller\".")]
-    [SerializeField] Transform leftController;
-    [Tooltip("Left empty, uses the child named \"Right Controller\".")]
-    [SerializeField] Transform rightController;
     [Tooltip("Size of each hand, in meters.")]
     [SerializeField] float handRadius = 0.06f;
     [Tooltip("Seconds the hand stays non-solid after letting go of something.")]
@@ -18,7 +16,8 @@ public class HandColliders : MonoBehaviour
 
     class Hand
     {
-        public Transform controller;
+        public Handedness side;
+        public GameObject handGroup;
         public Rigidbody body;
         public Collider collider;
         public XRBaseInteractor[] interactors;
@@ -26,46 +25,45 @@ public class HandColliders : MonoBehaviour
     }
 
     Hand[] hands;
+    HandTracker tracker;
 
     void Start()
     {
-        var origin = GetComponentInParent<XROrigin>();
-        Transform root = origin != null ? origin.transform : transform;
-        if (leftController == null) leftController = FindChild(root, "Left Controller");
-        if (rightController == null) rightController = FindChild(root, "Right Controller");
+        tracker = GetComponent<HandTracker>();
+        var modality = GetComponentInChildren<XRInputModalityManager>(true);
         if (hitLayers.value == 0) hitLayers = LayerMask.GetMask("Ball");
 
         foreach (var ball in FindObjectsByType<Volleyball>(FindObjectsInactive.Include))
             if ((hitLayers.value & (1 << ball.gameObject.layer)) == 0)
                 Debug.LogWarning($"[HandColliders] \"{ball.name}\" isn't on a Hit Layer, so hands can't hit it.", ball);
 
-        hands = new[] { leftController, rightController }
-            .Where(c => c != null)
-            .Select(Make)
-            .ToArray();
-        if (hands.Length == 0) Debug.LogWarning("[HandColliders] No controllers found; nothing to do.", this);
+        hands = new[]
+        {
+            Make(Handedness.Left, modality != null ? modality.leftHand : null),
+            Make(Handedness.Right, modality != null ? modality.rightHand : null),
+        };
     }
 
-    Hand Make(Transform controller)
+    Hand Make(Handedness side, GameObject handGroup)
     {
-        var go = new GameObject($"{controller.name} Hand Collider");
-        go.transform.SetPositionAndRotation(controller.position, controller.rotation);
-
+        var go = new GameObject($"{side} Palm Collider");
         var body = go.AddComponent<Rigidbody>();
         body.isKinematic = true;
         body.interpolation = RigidbodyInterpolation.Interpolate;
         body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
 
         var sphere = go.AddComponent<SphereCollider>();
+        sphere.enabled = false;
         sphere.radius = handRadius;
         sphere.excludeLayers = ~hitLayers;
 
         return new Hand
         {
-            controller = controller,
+            side = side,
+            handGroup = handGroup,
             body = body,
             collider = sphere,
-            interactors = controller.GetComponentsInChildren<XRBaseInteractor>(true),
+            interactors = handGroup != null ? handGroup.GetComponentsInChildren<XRBaseInteractor>(true) : System.Array.Empty<XRBaseInteractor>(),
         };
     }
 
@@ -74,20 +72,37 @@ public class HandColliders : MonoBehaviour
         if (hands == null) return;
         foreach (var h in hands)
         {
-            if (h.controller == null) continue;
-
             bool holding = h.interactors.Any(i => i != null && i.isActiveAndEnabled && i.hasSelection);
             if (holding) h.solidAgainAt = Time.time + afterReleaseDelay;
-            bool solid = Time.time >= h.solidAgainAt && h.controller.gameObject.activeInHierarchy;
 
-            if (h.collider.enabled != solid)
+            if (holding || Time.time < h.solidAgainAt ||
+                (h.handGroup != null && !h.handGroup.activeInHierarchy) ||
+                !tracker.TryGetPalmPose(h.side, out var palm))
             {
-                h.collider.enabled = solid;
-                if (solid) h.body.position = h.controller.position;
+                h.collider.enabled = false;
+                continue;
             }
-            h.body.MovePosition(h.controller.position);
-            h.body.MoveRotation(h.controller.rotation);
+
+            if (!h.collider.enabled)
+            {
+                // Tracking can resume far from its last pose. Snap before making contact.
+                h.body.position = palm.position;
+                h.body.rotation = palm.rotation;
+                h.collider.enabled = true;
+            }
+            else
+            {
+                h.body.MovePosition(palm.position);
+                h.body.MoveRotation(palm.rotation);
+            }
         }
+    }
+
+    void OnDisable()
+    {
+        if (hands == null) return;
+        foreach (var h in hands)
+            h.collider.enabled = false;
     }
 
     void OnDestroy()
@@ -96,7 +111,4 @@ public class HandColliders : MonoBehaviour
         foreach (var h in hands)
             if (h.body != null) Destroy(h.body.gameObject);
     }
-
-    static Transform FindChild(Transform root, string name) =>
-        root.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == name);
 }
