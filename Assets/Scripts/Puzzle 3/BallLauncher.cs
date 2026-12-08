@@ -28,7 +28,7 @@ public class BallLauncher : MonoBehaviour
 
     [Header("Cleanup")]
     [Tooltip("Seconds after its last touch before a loose ball goes back into the machine.")]
-    [SerializeField] float recycleAfter = 7f;
+    [SerializeField] float recycleAfter = 12f;
 
     [Header("Feedback (optional)")]
     [SerializeField] ParticleSystem launchPuff;
@@ -66,6 +66,9 @@ public class BallLauncher : MonoBehaviour
     }
 
     public void StopLaunching() => launching = false;
+
+    /// <summary>Fire one serve now (used by RoundManager). Ignores the auto-launch timer.</summary>
+    public void FireOnce() => Fire();
 
     public void Shutdown()
     {

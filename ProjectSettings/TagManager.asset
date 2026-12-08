@@ -32,6 +32,9 @@ TagManager:
   - QDSUIToggleCheckboxRadio
   - QDSUIToggleThumbnail
   - Anchor
+  - Ground
+  - Net
+  - Wall
   layers:
   - Default
   - TransparentFX
