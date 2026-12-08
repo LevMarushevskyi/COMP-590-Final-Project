@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
-public enum BallTouch { None, Held, Thrown, Launched, Passed }
+public enum BallTouch { None, Held, Thrown, Launched, Passed, Set }
 
 [RequireComponent(typeof(Rigidbody))]
 public class Volleyball : MonoBehaviour
@@ -52,6 +52,7 @@ public class Volleyball : MonoBehaviour
 
     public void MarkLaunched() => SetTouch(BallTouch.Launched);
     public void MarkPassed() => SetTouch(BallTouch.Passed);
+    public void MarkSet() => SetTouch(BallTouch.Set);
     public void ClearTouch() => SetTouch(BallTouch.None);
 
     void SetTouch(BallTouch touch)
