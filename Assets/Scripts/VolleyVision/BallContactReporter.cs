@@ -1,10 +1,5 @@
 using UnityEngine;
 
-/// <summary>
-/// On Volleyball.prefab. Turns collisions with tagged surfaces into RallyEvents:
-/// Ground = BallLanded (first touch only), Net = BallHitNet (sound only), Wall = landed out on their side.
-/// Untagged objects (hands, posts without tags, props) are ignored.
-/// </summary>
 [RequireComponent(typeof(Volleyball))]
 [DisallowMultipleComponent]
 public class BallContactReporter : MonoBehaviour
@@ -13,10 +8,6 @@ public class BallContactReporter : MonoBehaviour
     public const string NetTag = "Net";
     public const string WallTag = "Wall";
 
-    /// <summary>
-    /// Set by RoundManager. While false, landings aren't reported (net sounds still are).
-    /// Defaults to true so the ball can be tested without a RoundManager.
-    /// </summary>
     public static bool RallyLive = true;
 
     [Tooltip("Log every tagged contact to the Console.")]
@@ -31,17 +22,14 @@ public class BallContactReporter : MonoBehaviour
 
     void Awake() => ball = GetComponent<Volleyball>();
 
-    // Pooled balls are deactivated between rallies, so a fresh serve always starts un-landed.
     void OnEnable() => Landed = false;
 
     public void ResetForRally() => Landed = false;
 
-    /// <summary>Only balls in play count: served, passed or set. Rack balls being held or thrown don't.</summary>
     bool InPlay => ball.LastTouch == BallTouch.Launched || ball.LastTouch == BallTouch.Passed || ball.LastTouch == BallTouch.Set;
 
     void OnCollisionEnter(Collision collision)
     {
-        // String compare instead of CompareTag so a missing tag doesn't spam errors before tags are set up.
         string tag = collision.collider.tag;
         bool ground = tag == GroundTag, net = tag == NetTag, wall = tag == WallTag;
         if (!ground && !net && !wall) return;

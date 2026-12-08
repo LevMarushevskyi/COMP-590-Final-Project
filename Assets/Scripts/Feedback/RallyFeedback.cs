@@ -20,6 +20,14 @@ public class RallyFeedback : MonoBehaviour
     [SerializeField] float hardHitSpeed = 14f;
     [Range(0f, 1f)] [SerializeField] float softHitVolume = 0.3f;
 
+    [Header("3D sounds (set, contact, landing, net)")]
+    [Tooltip("Full volume within this distance (m). Unity's default is 1 m, which made the setter's set too quiet.")]
+    [SerializeField] float minDistance3D = 8f;
+    [Tooltip("Distance (m) beyond which the volume stops dropping.")]
+    [SerializeField] float maxDistance3D = 40f;
+    [Tooltip("0 = plain stereo, 1 = fully positional.")]
+    [Range(0f, 1f)] [SerializeField] float spatialBlend3D = 0.85f;
+
     [Header("2D sources (cheer, and sounds with no position)")]
     [SerializeField] AudioSource source2D;
 
@@ -77,9 +85,21 @@ public class RallyFeedback : MonoBehaviour
         if (clip != null && source2D != null) source2D.PlayOneShot(clip, volume);
     }
 
-    static void PlayAt(AudioClip clip, Vector3 point, float volume)
+    void PlayAt(AudioClip clip, Vector3 point, float volume)
     {
-        if (clip != null) AudioSource.PlayClipAtPoint(clip, point, volume);
+        if (clip == null) return;
+        var go = new GameObject("One Shot " + clip.name);
+        go.transform.position = point;
+        var src = go.AddComponent<AudioSource>();
+        src.clip = clip;
+        src.volume = volume;
+        src.spatialBlend = spatialBlend3D;
+        src.rolloffMode = AudioRolloffMode.Logarithmic;
+        src.minDistance = minDistance3D;
+        src.maxDistance = maxDistance3D;
+        src.dopplerLevel = 0f;
+        src.Play();
+        Destroy(go, clip.length / Mathf.Max(0.01f, Mathf.Abs(src.pitch)) + 0.1f);
     }
 
     

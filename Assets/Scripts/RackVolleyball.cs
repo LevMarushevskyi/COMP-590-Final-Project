@@ -36,7 +36,6 @@ public class RackVolleyball : XRGrabInteractable
 
     protected override void SetupRigidbodyGrab(Rigidbody body)
     {
-        // XR may make the held ball kinematic, which requires a compatible CCD mode.
         body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
         base.SetupRigidbodyGrab(body);
         if (!body.isKinematic)

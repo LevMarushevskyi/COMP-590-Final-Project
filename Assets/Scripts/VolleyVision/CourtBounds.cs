@@ -1,10 +1,5 @@
 using UnityEngine;
 
-/// <summary>
-/// The court rectangle and the net line, built from the boundary line renderers.
-/// Assumes the court is axis-aligned: sidelines run along Z, end lines along X (true in Gym.unity).
-/// A ball touching a line is in, so the rectangle uses the lines' outer edges.
-/// </summary>
 [DisallowMultipleComponent]
 public class CourtBounds : MonoBehaviour
 {
@@ -30,7 +25,6 @@ public class CourtBounds : MonoBehaviour
     public float MinZ { get; private set; }
     public float MaxZ { get; private set; }
     public float NetZ { get; private set; }
-    /// <summary>+1 if our side is +Z of the net, -1 if -Z.</summary>
     public float OurSign => ourEnd == End.North ? 1f : -1f;
     public bool IsBuilt { get; private set; }
 
@@ -53,6 +47,8 @@ public class CourtBounds : MonoBehaviour
             Debug.Log($"[CourtBounds] X {MinX:F2}..{MaxX:F2} ({MaxX - MinX:F2} m), Z {MinZ:F2}..{MaxZ:F2} ({MaxZ - MinZ:F2} m), net Z {NetZ:F2}, ours = {ourEnd}");
     }
 
+    public bool EnsureBuilt() => IsBuilt || Build();
+
     bool Build()
     {
         if (sideLineEast == null) sideLineEast = FindLine("SideLine_East");
@@ -69,7 +65,6 @@ public class CourtBounds : MonoBehaviour
             return false;
         }
 
-        // Outer edges, so a ball on the line counts as in.
         MinX = Mathf.Min(sideLineWest.bounds.min.x, sideLineEast.bounds.min.x);
         MaxX = Mathf.Max(sideLineWest.bounds.max.x, sideLineEast.bounds.max.x);
         MinZ = Mathf.Min(endLineSouth.bounds.min.z, endLineNorth.bounds.min.z);
@@ -100,7 +95,6 @@ public class CourtBounds : MonoBehaviour
             && p.z >= MinZ - tolerance && p.z <= MaxZ + tolerance;
     }
 
-    /// <summary>Distance (m) from the net plane, positive on our side, negative on theirs.</summary>
     public float DistanceFromNetOnOurSide(Vector3 p)
     {
         if (!IsBuilt) Build();

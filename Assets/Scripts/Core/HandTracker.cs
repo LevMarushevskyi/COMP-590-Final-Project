@@ -13,7 +13,6 @@ public class HandTracker : MonoBehaviour
 
     void Awake() => origin = GetComponentInParent<XROrigin>();
 
-    /// <summary>Returns a tracked palm pose in world space, including XR rig locomotion.</summary>
     public bool TryGetPalmPose(Handedness side, out Pose pose)
     {
         pose = default;
