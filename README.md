@@ -1,21 +1,41 @@
 ## Team: 
 Lev marushevskyi, Jace Rea, George Sexsmith
 
-## Project Details: 
-This project brings the player into a Volleyball Gym, and challenges them to complete 4 puzzles to escape! 
-
-**Puzzle #1**: Serve at the targets; pick up the volleyball off the rack on along the south wall and throw it at the targets on the other side of the net. Even bouncing the ball off the wall and hitting the target will count.
-
-**Puzzle #2**: Get into rotation; Arrange the jerseys on the North side of the court (closer to the scoreboard) in the correct order to get into Rotation 1, with your setter serving the ball. Dropping the jerseys in the wrong spots on the court will play an incorrect sound to tell you that you've got the wrong arrangement. 
-
-**Puzzle #3**: Serve Receive; stand on the white circle on the south side of the court, and press the triggers on both of your controllers simultaniously to pass the ball being served at you into the orange target hoop 3 times. 
-
-**Puzzle #4**: Key Pad; Once you've done the other 3 puzzles, go to the door and find the key pad. Check the score on the game displayed on the scoreboard and input that 4 digit code into the keypad to escape! 
-
-**Game elements**: The user is able to move around smoothly using their left joystick and teleport around with their right joystick. The user is racing the clock to complete all of the puzzles and escape in under 5 minutes. The fastest escape times are also logged in a **Local Leaderboard** stored locally on the quest. 
-
 ## Video:
-https://youtu.be/0hlTkrSx0yc
+https://youtu.be/3O1apqFPIDk
+
+## Report:
+Can be found in the report folder with Latex and PDF version included
+
+## Game Details: 
+Each round is **10 attacks**. Get **4 kills** to win.
+1. **Choose a mode.** Before each round, pinch **Easy** or **Hard** on the floating menu.
+2. **Pass.** The machine serves to you. Put your forearms together below your chest and bump it to the setter.
+3. **Approach.** The setter runs under your pass and sets a high ball near the net. Swing your arms like you're sprinting to run in. You move the way your hands point.
+4. **Jump.** Raise both hands above your head. You hang at the top for a moment to line up the hit.
+5. **Spike.** Swing through the ball with your palm. Faster swings hit harder.ss
+
+| Result | What happened |
+|---|---|
+| **KILL** | Landed in on their side. Lines count as in. |
+| **OUT** | Landed out of bounds |
+| **NET** | Didn't make it over |
+| **MISS** | Never hit |
+| **DUG** | A defender got to it |
+| **BLOCKED** | The block got a hand on it (Hard only) |
+
+A bad pass that never reaches the setter is re-served for free.
+
+### Easy vs. Hard
+| | Easy | Hard |
+|---|---|---|
+| Pass | Clasp your hands to show a passing platform. Every pass reaches the setter. | Real forearm pass |
+| Attack | You're moved to the net and jumped automatically. Just swing. | Run in and jump yourself |
+| Defense | Six defenders who chase and dig | Defenders, plus a two-player block |
+
+### Controls
+Built for **hand tracking** on Quest.
+
 
 ## Assets
 Volleyball asset https://assetstore.unity.com/packages/3d/props/free-sport-balls-293937

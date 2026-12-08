@@ -1,0 +1,253 @@
+\documentclass[journal]{IEEEtran}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric}
+\usepackage[colorlinks=true,urlcolor=blue,linkcolor=black,citecolor=black]{hyperref}
+\hypersetup{pdftitle={Volley Vision: Game Design Document},
+            pdfauthor={George Sexsmith, Lev Marushevskyi, and Jace Rea}}
+
+\newcommand{\placeholder}[1]{{\color{red}[#1]}}
+
+\newcommand{\reportimage}[2]{%
+  \IfFileExists{#1}{\includegraphics[width=\linewidth,height=1.45in,keepaspectratio]{#1}}%
+  {\fbox{\parbox[c][1.35in][c]{0.95\linewidth}{\centering\itshape\color{red}#2}}}}
+
+\begin{document}
+\setlength{\itemsep}{0pt}
+
+\title{Volley Vision: Game Design Document}
+\author{George Sexsmith, Lev Marushevskyi, and Jace Rea\\
+COMP 590 (Virtual Reality)}
+\markboth{COMP 590 Final Project, Fall 2026}{Volley Vision}
+\maketitle
+
+\begin{abstract}
+Volley Vision is a single-player Meta Quest volleyball game in which the player is an outside hitter who uses only their tracked hands. Each rally follows a real attacking drill where a machine serves, the player passes, a computer setter sets, and the player runs in, jumps, and spikes past a defending team. Four kills in ten attempts wins a round, and Easy and Hard modes adjust how much motion is required. We describe the design, rules, implementation, integration, and assets, and reflect on a project that met and exceeded its minimum goal of a scored, hand-tracked hit over the net.
+\end{abstract}
+
+\section{Introduction}
+\IEEEPARstart{H}{itting} a volleyball well is mostly about the second before contact: reading the height of the set, timing the approach and deciding when to swing. Volley Vision puts the player inside that moment. It is a first-person sports and skills game with an arcade scoring loop, built in Unity for the Meta Quest, in which the player uses real volleyball motions instead of buttons.
+
+The game is aimed at two groups: volleyball players who want to practise the rhythm of pass, approach and attack, and casual VR players who enjoy active sports games. An Easy mode removes the hardest timing, which makes the game playable for beginners and for players with less mobility. There is no narrative. The ``story'' is a practice session in which the player has to score four kills before using up ten attempts. A narrated video walkthrough of the group playing the final build is at \url{https://youtu.be/3O1apqFPIDk}, and the Unity project and credits are at \url{https://github.com/LevMarushevskyi/COMP-590-Final-Project}.
+
+Section~\ref{sec:design} covers the design and aesthetic, including audio. Section~\ref{sec:mechanics} covers gameplay, rules, interface, controls and level design. Sections~\ref{sec:dev} and~\ref{sec:pipeline} explain how the mechanics were implemented and integrated. Section~\ref{sec:assets} lists the assets we made and borrowed, Section~\ref{sec:analysis} reflects on the project and future work, and Section~\ref{sec:conclusion} concludes. This document was written on December 08, 2026.
+
+\begin{figure}[!t]
+\centering
+\reportimage{gym-view.png}{}
+\caption{The hitter's view of the gym. The setter waits at right front and the six opponents defend the far court.}
+\label{fig:gym}
+\end{figure}
+
+\section{Design}\label{sec:design}
+This section explains what we set out to build and why. It contains our inspirations, our goals and scope, the software design that holds the game together, and the visual and audio aesthetic.
+
+\subsection{Inspirations}
+The main inspiration is the outside-hitter attacking drill used in real volleyball practice. A coach serves, a setter sets and the hitter cycles through pass, approach and attack. The project grew out of our team's earlier VR escape room (Assignment~6), which was set in the same gym and included a ``serve receive'' passing puzzle. We kept the gym, the ball machine and the pass logic, and built a full attacking game around them.
+
+For movement we drew on VR locomotion research. Wilson et al.~\cite{wilson2016} compared real walking, walking in place and arm swinging. Arm swinging was attractive for us because it frees the feet and resembles the arm drive of a real approach. However, their results ranked it below real walking for spatial orientation. For that reason we keep physical walking available at all times and use arm swinging only for the short run toward the net.
+
+\subsection{Goals}
+Our ``minimum necessary for success'' in the pitch was that a player could hit the ball over the net with tracked hands and that the game would score every attempt correctly. Our stretch goals were a hand-tracked pass, a computer setter, full-body approach and jump gestures, and defenders. Following the MDA framework~\cite{hunicke2004}, the aesthetics we targeted were \emph{sensation}, the physical feeling of a swing, and \emph{challenge}, a short, readable scoring target.
+
+The scope is one court, one game mode and two difficulty levels. We cut a returning opponent, so there are no back-and-forth rallies, and we cut multiplayer. Work was divided by system (Lev: rules, passing, computer players, Easy mode and integration; George: hand tracking, hitting and ball physics; Jace: characters, jumping, rally reset and sound), as detailed in Section~\ref{sec:assets}.
+
+\subsection{Software Design}
+All gameplay scripts communicate through one static event hub, \texttt{RallyEvents}, rather than holding references to each other. Its events are \textit{BallPassed}, \textit{BallSet}, \textit{BallHit}, \textit{BallLanded}, \textit{BallHitNet}, \textit{BallDug}, \textit{BallBlocked}, \textit{RallyReset} and \textit{RoundOver}. A \texttt{RoundManager} state machine listens for them in order, as shown in Fig.~\ref{fig:flow}. Because events are only accepted in the expected state, brushing the incoming serve with a hand can never score as a spike.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[
+  node distance=2.6mm,
+  st/.style={draw, rounded corners, fill=blue!6, minimum width=44mm, minimum height=4.6mm, inner sep=1.5pt, font=\footnotesize},
+  ev/.style={font=\scriptsize\itshape, text=black!65},
+  ar/.style={-{Stealth[length=1.6mm]}, thick}]
+\node[st] (serve) {\textbf{Serving}: ball machine fires};
+\node[st, below=of serve] (pass) {\textbf{AwaitPass}: forearm pass};
+\node[st, below=of pass] (set) {\textbf{AwaitSet}: setter runs and sets};
+\node[st, below=of set] (atk) {\textbf{AwaitAttack}: run, jump, spike};
+\node[st, below=of atk] (land) {\textbf{AwaitLanding}: defense, floor, net};
+\node[st, below=of land, fill=green!8] (res) {\textbf{Result}: label + scoreboard};
+\draw[ar] (serve) -- node[ev, right=1mm] {serve launched} (pass);
+\draw[ar] (pass) -- node[ev, right=1mm] {BallPassed} (set);
+\draw[ar] (set) -- node[ev, right=1mm] {BallSet} (atk);
+\draw[ar] (atk) -- node[ev, right=1mm] {BallHit} (land);
+\draw[ar] (land) -- node[ev, right=1mm] {BallLanded / Dug / Blocked / HitNet} (res);
+\draw[ar] (res.west) -- ++(-5mm,0) |- node[ev, pos=0.25, left, align=right] {RallyReset\\(or RoundOver)} (serve.west);
+\draw[ar, dashed] (set.east) -- ++(4mm,0) |- node[ev, pos=0.25, right] {re-serve} (serve.east);
+\end{tikzpicture}
+\caption{Rally state machine. Each arrow is triggered by an event on the shared \texttt{RallyEvents} hub. A bad pass the setter cannot reach causes a re-serve and does not use an attempt.}
+\label{fig:flow}
+\end{figure}
+
+\subsection{Aesthetic}
+\subsubsection{Visual}
+We wanted the game to feel like a practice night in a real gym. It has a regulation wood-floor court with painted lines, brick walls, a net with tape and a wall scoreboard (Fig.~\ref{fig:gym}). These familiar landmarks are functional as well as decorative: players use the lines, net and setter to judge the height and distance of the ball, which a VR player cannot judge from feel alone.
+
+\subsubsection{Music and Audio}
+The game has no music, so that the rally sounds stay clear. A tracked hand feels no impact, so sound does part of the work a real ball would do. Sound effects are positioned in 3D at the ball and triggered by rally events. There is a set sound, a contact sound on every pass, hit, dig and block (louder for faster hits), a floor bounce, a net sound and a crowd cheer on every kill. The falloff is tuned so the setter's set can be heard from across the court. These cues let the player follow the outcome while watching the ball.
+
+\section{Mechanics}\label{sec:mechanics}
+This section explains the gameplay from the player's side. It covers the structure of a round, the difficulty modes, the user interface and controls, and the court layout.
+
+\subsection{Rounds}
+A round is a sequence of rallies. The objective is \textbf{four kills within ten attempts}, where a kill is an attack that lands inside the opponents' court. Each rally has five phases.
+
+\textit{Phase 1, Serve:} the ball machine behind the opponents' end line serves a high, looping ball. \textit{Phase 2, Pass:} the player holds their forearms together and passes to the setter. \textit{Phase 3, Set:} the setter predicts where the pass will come down, runs there and sets toward left front. \textit{Phase 4, Attack:} the player swings their arms to run in, raises both hands to jump, hovers briefly and swings an open palm through the ball. \textit{Phase 5, Result:} the outcome appears above the net, the scoreboard updates and the player is reset.
+
+Every attack outcome uses one attempt (Table~\ref{tab:results}). A ball touching a line is in, and the first floor contact decides the call. The fourth kill wins the round immediately (``YOU WIN''), and running out of attempts loses it (``ROUND OVER''). A new round then starts, and the player chooses the difficulty again.
+
+\begin{table}[!t]
+\caption{Rally outcomes and scoring}
+\label{tab:results}
+\centering\footnotesize
+\begin{tabularx}{\linewidth}{@{}lXl@{}}
+\toprule
+Result & When & Counts as\\
+\midrule
+KILL & Attack lands in the opponents' court & attempt + kill\\
+OUT & Lands outside the lines or hits a wall & attempt\\
+NET & Hits the net and falls on our side & attempt\\
+MISS & The set lands without being hit & attempt\\
+DUG & A defender reaches the attack & attempt\\
+BLOCKED & The block touches the attack (Hard) & attempt\\
+RE-SERVE & Bad pass the setter cannot reach & not counted\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Difficulty}
+A floating menu before each round offers \textbf{Easy} and \textbf{Hard}. Hard is the full game: every motion is performed by the player, and the two front-row opponents nearest the hitter jump to block. Easy mode keeps the drill and removes its hardest timing. Clasping the hands shows a passing platform, and any serve that touches it goes to the setter. After the set, the player is moved to the net and jumped automatically to meet the ball. There is no block. Beginners can learn the swing on Easy, then add the pass, approach and jump on Hard.
+
+\subsection{User Interface and Controls}
+The player can always walk around their real play space. For the run-up they can also swing their arms to run, and they run in the direction their hands point rather than where they look. After each rally the player is reset to the start mark facing the net. Every hand gesture has a controller or keyboard fallback (Table~\ref{tab:controls}), so the game can be tested in the Unity Editor and still played if hand tracking struggles.
+
+\begin{table}[!t]
+\caption{Controls}
+\label{tab:controls}
+\centering\footnotesize
+\begin{tabularx}{\linewidth}{@{}lXX@{}}
+\toprule
+Action & Hands (main) & Fallback\\
+\midrule
+Difficulty & Pinch a menu button & Trigger; E / H\\
+Pass & Forearms together (Easy: clasp hands) & Trigger; P\\
+Run & Swing arms in opposite directions & Swing controllers; Up arrow\\
+Jump & Raise both hands above head (Hard) & J\\
+Spike & Swing an open palm through the ball & Same, with controller\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The interface stays inside the game world rather than in a head-locked HUD. The North Wall scoreboard shows ``KILLS $n$ ATT $n$/10'' and ``ROUND $n$ EASY/HARD''. A coloured result label floats 3.6\,m above the net (green for a kill, orange for a dig, purple for a block) and stays until the next serve crosses the net. The player also sees the difficulty menu, the Easy-mode passing platform and the XR Interaction Toolkit hand models. Controllers vibrate on a pass.
+
+\begin{figure}[!t]
+\centering
+\reportimage{attack-view.png}{}
+\caption{Player's perspective after an attack attempt, with the result shown above the net.}
+\label{fig:attack}
+\end{figure}
+
+\subsection{Level Design}
+The game has a single regulation indoor court, 18\,m by 9\,m (Fig.~\ref{fig:court}). The player's side is the south half. The player starts at a mark at left back, and the hitting spot is just off the net at left front. The setter stands at right front, as in a real 5-1 rotation, and the six opponents stand in a three-front, three-back formation. A rule that keeps the player at least 0.5\,m from the net prevents them from walking through it.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[scale=0.38, font=\scriptsize]
+  \draw[thick, fill=orange!8] (-9,-4.5) rectangle (9,4.5);
+  \draw[very thick] (0,-5.1) -- (0,5.1) node[above] {net};
+  \draw[dashed] (-3,-4.5) -- (-3,4.5);
+  \draw[dashed] (3,-4.5) -- (3,4.5);
+  \node[draw, circle, fill=blue!30, inner sep=1.4pt, label=below:{start}] (start) at (-7,3) {};
+  \node[draw, star, star points=5, fill=yellow, inner sep=0.8pt, label=above:{hit spot}] (hit) at (-1,3) {};
+  \node[draw, regular polygon, regular polygon sides=3, fill=green!40, inner sep=1pt, label=below:{setter}] at (-1.2,-2.6) {};
+  \draw[-{Stealth}, blue!70] (start) -- (hit);
+  \foreach \y in {-3,0,3} {\node[draw, circle, fill=red!30, inner sep=1.4pt] at (6,\y) {};}
+  \node[draw, circle, fill=red!60, inner sep=1.4pt] at (1.6,3) {};
+  \node[draw, circle, fill=red!60, inner sep=1.4pt, label=below:{blockers}] at (1.6,1.6) {};
+  \node[draw, circle, fill=red!30, inner sep=1.4pt] at (2,-3) {};
+  \node[draw, fill=gray!40, minimum width=2.5mm, minimum height=6mm, inner sep=0pt, label=right:{\shortstack{ball\\machine}}] at (10,0) {};
+  \node at (-4.5,-5.4) {player side};
+  \node at (4.5,-5.4) {opponents};
+\end{tikzpicture}
+\caption{Schematic top-down view of the court. The player faces right, toward the net. In Hard mode the two front-row opponents nearest the hitter shift to block.}
+\label{fig:court}
+\end{figure}
+
+\section{Development}\label{sec:dev}
+This section explains how the mechanics above were implemented.
+
+\subsection{Ball Flight}
+The volleyball is a rigid body with a mass of 0.27\,kg, a radius of 0.105\,m, a bounciness of 0.65 and continuous dynamic collision detection. The serve, pass and set are launched with the projectile equation $\mathbf{v} = (\mathbf{p}_{target}-\mathbf{p}_{start})/t - \tfrac12\mathbf{g}t$. This formula ignores air drag, and long serves came up about 0.7\,m short. A shared \texttt{BallFlight} helper therefore simulates the flight step by step, the way the physics engine does, and corrects the launch velocity until the ball arrives where it was aimed. The set is aimed by its peak height (capped at 6.6\,m to stay under the ceiling) and uses reduced gravity, which gives the hitter about 2.3\,s to run in and jump. \texttt{CourtBounds} builds the court rectangle and net line from the painted line objects with a 3\,cm tolerance. A contact reporter on the ball raises the first floor contact, net contacts and wall hits, and wall hits always count as out.
+
+\subsection{Hitting}
+The hardest problem was making a fast swing register. A palm collider could push the ball weakly or pass straight through it between physics updates. Every physics step, \texttt{HandColliders} sweeps a 10\,cm sphere from each palm's previous position to its current one and also checks for overlap at the start of the sweep. A strike needs a palm speed of at least 0.55\,m/s toward the ball. That speed is measured relative to the player rig, so the artificial jump adds no power. The game multiplies the speed by three, clamps the result between 8 and 15\,m/s and adds topspin. A court assist (0.9) blends the swing direction with an arc into the opponents' court, so a modest swing can still clear the net while the swing direction still affects placement. A 0.2\,s cooldown stops one swing from hitting twice.
+
+\subsection{Passing}
+The pass is armed when both palms are tracked, close together, below the head and in front of the body. The contact point is moved back from the palms onto the forearms. If the player roughly faces the setter (within 45$^\circ$), an aim assist sends the pass to them. The pass logic runs before the hitting logic in each physics step, and hitting is disabled while the round waits for a pass, so a pass can never become an accidental spike.
+
+\subsection{Running and Jumping}
+Running is detected only when the arms swing in opposite directions. This stops the two-handed jump and the pass from counting as running. Raising both hands above the head lifts the rig about 0.7\,m over 0.7\,s, with a short hover at the top. A jump keeps half of the running speed and adds a forward lunge, like a real approach jump.
+
+\subsection{Setter and Opponent AI}
+When the player passes, the setter solves the projectile equation for when the ball will fall to set height. It then uses Unity's NavMesh pathfinding~\cite{unitydocs} to run to that spot, speeding up if needed to arrive about 0.2\,s early, and plays its set animation and launches the set. After a spike, defenders predict the landing point and walk to it at 2.5\,m/s after a 0.25\,s reaction delay. They leave balls that are heading clearly out. A ball that passes within 0.7\,m of a defender is dug. In Hard mode, the two nearest front-row players line up in front of the hitter and jump with slightly random timing, and a spike that passes through their reach is blocked. We tuned these values so that well-placed spikes still score.
+
+\section{Pipeline}\label{sec:pipeline}
+The event hub was written first so that each team member could build against it independently. Unity scene files do not merge well in Git, so one person owned the main \texttt{Gym} scene, and teammates delivered prefabs and scripts to be added to it. We shared one headset, so every gesture got a keyboard or controller fallback from the start. This let us test rules on a PC and save headset time for tuning feel. The order of integration was: rules and landing detection, then hitting, then pass and setter, then jump and running, and finally defense and Easy mode.
+
+\section{Asset Development}\label{sec:assets}
+\subsubsection{Made by the team}
+We wrote all gameplay scripts. Lev wrote the event bus, court and landing logic, round manager, ball flight, pass, setter and opponent AI, arm-swing running, Easy mode and the menu. George wrote hand tracking, palm hitting and ball physics. Jace wrote the jump, rally reset and sound hookup. We also built the gym and court layout, the materials, the scoreboard, the character prefabs and the animator set-up.
+
+\subsubsection{From other sources}
+\begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+\item \textbf{Characters and animation:} ``Michelle'' with Idle, Slow Run and Goalkeeper Jump animations, from Adobe Mixamo (\url{https://www.mixamo.com}).
+\item \textbf{Volleyball:} \href{https://assetstore.unity.com/packages/3d/props/free-sport-balls-293937}{Free Sport Balls}, Unity Asset Store.
+\item \textbf{Ball rack and props:} \href{https://assetstore.unity.com/packages/3d/environments/basketball-stadium-environment-328984}{Basketball Stadium Environment}, Unity Asset Store.
+\item \textbf{Textures (ambientCG, CC0):} \href{https://ambientcg.com/view?id=WoodFloor051}{WoodFloor051}, \href{https://ambientcg.com/view?id=OfficeCeiling001}{OfficeCeiling001}, \href{https://ambientcg.com/view?id=Bricks105}{Bricks105}.
+\item \textbf{Sounds (Freesound, designerschoice):} \href{https://freesound.org/people/designerschoice/sounds/845535/}{hit}, \href{https://freesound.org/people/designerschoice/sounds/847042/}{net}, and the \href{https://freesound.org/people/designerschoice/packs/43680/}{contact and crowd pack}.
+\item \textbf{XR rig and hands:} Unity XR Interaction Toolkit 3.6.1 samples (Starter Assets, Hands Interaction Demo) and XR Hands~\cite{unitydocs}; Meta XR SDK for Quest support.
+\end{itemize}
+
+\section{Analysis}\label{sec:analysis}
+This section reflects on the project against our pitch.
+
+\subsection{Did We Reach Our Minimum for Success?}
+Yes. A player can hit the ball over the net with tracked hands, and every attempt is followed to its first landing and scored by the same court rules. We also delivered every stretch goal except the returning opponent, which we cut as planned. These were a hand-tracked pass, a pathfinding setter, arm-swing running and a hands-up jump, a defense that digs and blocks, and an Easy mode.
+
+\subsection{Unexpected Challenges}
+\begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+\item \textbf{Testing without a headset:} hand gestures cannot be tested in the Editor and the team shared one headset, which led to fallbacks for every gesture.
+\item \textbf{Telling running from jumping:} our first jump was a backward-and-up arm swing, which players triggered constantly while running. The hands-up jump and the opposite-swing run fixed it.
+\item \textbf{Physics drift:} without the drag correction, serves landed at the player's feet and sets fell short.
+\item \textbf{Engine state:} the project could silently reset Quest settings, and statics kept between play sessions caused stale-state bugs.
+\item \textbf{Audio on the Quest:} some builds launched silent because the app started while the headset was asleep. We now restart audio on launch and when the app regains focus.
+\item \textbf{Play-space size:} the run to the net did not fit most rooms, which led to arm-swing running and Easy mode's automatic placement.
+\end{itemize}
+
+\subsection{Are We Satisfied, and Is It Fun?}
+We are satisfied. The core loop of pass, set, approach and spike works with tracked hands and feels like a real attacking drill. We think the game is fun once the motions click. A clean kill after a good pass and approach is satisfying because the player produced the whole sequence with their own body, and watching a ball graze the tape and drop just inside the line is more suspenseful than being awarded a point on contact. Hard mode is difficult and a block is frustrating in the right way, while Easy mode removes the timing barrier for beginners. The main limit on fun is hand-tracking reliability during very fast swings. Strong aim assistance also leaves experienced hitters with fewer decisions once they learn the timing.
+
+\subsection{Future Work}
+With more time, we would first add an opponent who returns the ball, for full rallies. Then we would add more serve types and sets (quick sets, back-row attacks) for finer difficulty, rotations and other positions such as setter or libero, a gesture tutorial, better dig and block animations, per-session statistics on landing spots and hit speeds, and online co-op or versus play.
+
+\subsection{Other Thoughts}
+The event-bus design paid off. Three people built separate systems and connected them late in the project with almost no glue code. Building a fallback for every hand gesture from the start was our most useful process decision.
+
+\section{Conclusion}\label{sec:conclusion}
+Volley Vision turns a real outside-hitter drill into a short, readable VR challenge: four kills in ten attempts. Swept palm collisions, a drag-corrected ball flight and a court assist make a tracked-hand swing register and travel believably, and positional sound makes up for the lack of physical impact. Real volleyball gestures, with fallbacks and an Easy mode, keep it playable across skill levels and room sizes, and an event-driven architecture let three people build it in parallel. The resulting game meets and goes beyond our minimum goal, and adding a returning opponent is the clear next step toward full rallies.
+
+\begin{thebibliography}{9}
+\bibitem{wilson2016}
+P.~T. Wilson, W.~Kalescky, A.~MacLaughlin, and B.~Williams, ``VR locomotion: Walking $>$ walking in place $>$ arm swinging,'' in \emph{Proc. ACM VRCAI}, 2016, pp.~243--249.
+\bibitem{hunicke2004}
+R.~Hunicke, M.~LeBlanc, and R.~Zubek, ``MDA: A formal approach to game design and game research,'' in \emph{Proc. AAAI Workshop on Challenges in Game AI}, 2004.
+\bibitem{unitydocs}
+Unity Technologies, \emph{XR Interaction Toolkit}, \emph{XR Hands} and \emph{AI Navigation} docs, \url{https://docs.unity3d.com}
+\end{thebibliography}
+
+\end{document}
