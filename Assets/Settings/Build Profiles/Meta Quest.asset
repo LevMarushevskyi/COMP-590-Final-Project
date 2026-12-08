@@ -245,6 +245,8 @@ MonoBehaviour:
     - line: '|   preloadedAssets:'
     - line: '|   - {fileID: 11400000, guid: 663c3c3f394d04acf98787542b740ddd, type: 2}'
     - line: '|   - {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}'
+    - line: '|   - {fileID: -8790377402787703016, guid: 230088db26b564e3088c65450eb2613e, type: 2}'
+    - line: '|   - {fileID: 6180071878037399758, guid: e519bc76e27a64921a283b44bdd3bf40, type: 2}'
     - line: '|   metroInputSource: 0'
     - line: '|   wsaTransparentSwapchain: 0'
     - line: '|   xboxOneDisableKinectGpuReservation: 1'
